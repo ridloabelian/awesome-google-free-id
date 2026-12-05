@@ -17,19 +17,35 @@ jobs:
       - name: Prepare report directory
         run: mkdir -p lychee
       - name: Check links
+        id: lychee
         uses: lycheeverse/lychee-action@v2
         with:
           args: >-
             --verbose
             --no-progress
+            --timeout 30
+            --max-retries 3
+            --retry-wait-time 5
             --accept 200,206,429
             --exclude "github\.com/ridloabelian/.*/stargazers"
+            --exclude "contrib\.rocks/image"
+            --exclude "readme-typing-svg\.demolab\.com"
             README.md CONTRIBUTING.md CATALOG_AUDIT.md
           fail: true
-      - name: Create issue when links fail
-        if: failure()
+      - name: Find existing broken-link issue
+        if: failure() && steps.lychee.outcome == 'failure'
+        id: existing-issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ISSUE_NUM="$(gh issue list --label broken-link --state open --limit 1 --json number --jq '.[0].number // ""')"
+          echo "number=${ISSUE_NUM}" >> "$GITHUB_OUTPUT"
+      - name: Create or update issue when links fail
+        if: failure() && steps.lychee.outcome == 'failure'
         uses: peter-evans/create-issue-from-file@v5
         with:
           title: "chore: weekly link audit found broken links"
           content-filepath: ./lychee/out.md
+          issue-number: ${{ steps.existing-issue.outputs.number }}
           labels: maintenance,broken-link
